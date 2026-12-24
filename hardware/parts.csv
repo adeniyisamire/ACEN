@@ -1,0 +1,18 @@
+Part,Qty,Estimated USD each,Notes
+ESP32-S3-DevKitC-1 (8 MB flash),1,15,The controller
+INA226 power sensor board (0.01 ohm shunt marked R010),6,4,Outlets x3 / battery / solar / ACEN itself. Boards marked R100 need SHUNT_OHM changed
+4-channel relay board (5 V coil with optocouplers and separate JD-VCC),1,8,Three outlets and the charger
+12.8 V 7 Ah LiFePO4 battery with built-in protection board,1,35,151 x 94 x 65 mm. Never lead-acid or bare cells
+14.6 V 1.5 A LiFePO4 charger (UL listed),1,18,Must be the LiFePO4 type
+12 V 5 A power adapter (UL listed),1,14,Stands in for the grid
+10 W 12 V solar panel (about 350 x 240 x 17 mm),1,20,Check the size before printing the saddles
+Small solar charge controller with a LiFePO4 setting,1,15,Must have a LiFePO4 setting
+2.9 inch e-paper display (SSD1680 296x128),1,16,GxEPD2_290_T94_V2 in the firmware
+DS3231 clock module,1,4,Keeps time without Wi-Fi
+12 V to 5 V USB buck converter,1,5,Powers the ESP32 and relays
+10k NTC thermistor (beta 3950) and 10k resistor,1,2,Taped to the battery
+Inline fuse holders with fuses: 7.5 A battery / 5 A adapter / 2 A x3 outlets,5,2,The battery fuse goes within 10 cm of the battery
+Rocker switch / 6 panel sockets 5.5x2.1 / 18 AWG wire / connectors / grommet,1,20,
+PETG 1.7 kg and PLA 0.2 kg,1,38,Weight estimated by the design tool before supports
+3 mm clear acrylic 220 x 134 mm,1,6,Clear lid
+M3 inserts and screws / M5 bolts and wing nuts,1,12,

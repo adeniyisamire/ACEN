@@ -1,0 +1,90 @@
+"""python -m pytest tests   (or: python tests/test_acen.py)"""
+import ctypes as C, os, sys
+import numpy as np
+from scipy.optimize import linprog
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backtest"))
+import acen, data, savings
+
+f = C.c_float
+fp = lambda a: np.ascontiguousarray(a, np.float32).ctypes.data_as(C.c_void_p)
+acen.L.acen_hold_level.restype = f
+acen.L.acen_pick_outlets.restype = C.c_uint
+E, META, D = data.load()
+START = int(np.argmax(D["index"] >= "2017-01-01"))
+NAME = "Lee"; X = E[NAME].values
+
+
+def lp_level(b, net, soc):
+    """Independent check: lowest possible grid peak as a linear program."""
+    n = len(net); c = np.zeros(3*n + 1); c[-1] = 1          # charge, discharge, soc, level
+    I = np.eye(n); low = np.tril(np.ones((n, n)), -1) - np.tril(np.ones((n, n)), -2)
+    Aeq = np.hstack([-b.eta_c*I, I/b.eta_d, I - low, np.zeros((n, 1))]); beq = np.zeros(n); beq[0] = soc
+    Aub = np.hstack([I, -I, np.zeros((n, n)), -np.ones((n, 1))])
+    r = linprog(c, A_ub=Aub, b_ub=-net, A_eq=Aeq, b_eq=beq, bounds=[(0, b.kw)]*n + [(0, b.kw)]*n + [(b.soc_min*b.kwh, b.soc_max*b.kwh)]*n + [(0, None)])
+    return r.fun
+
+
+def test_hold_level_is_optimal():
+    r = np.random.default_rng(1)
+    for _ in range(40):
+        net = r.uniform(50, 400, 24); b = acen.batt(r.uniform(50, 600), r.uniform(20, 200)); soc = r.uniform(.05, .95) * b.kwh
+        got = acen.L.acen_hold_level(C.byref(b), fp(net), None, 24, f(soc))
+        assert abs(got - lp_level(b, net, soc)) < .3
+
+
+def test_never_sees_the_future():
+    cut = START + 24*40 + 11; Y = X.copy(); Y[cut:] = np.random.default_rng(0).uniform(10, 900, len(Y) - cut)
+    a, b = (acen.run(acen.batt(200, 100), D, v, "acen", START)["grid"][:cut - START] for v in (X, Y))
+    assert np.array_equal(a, b)
+
+
+def test_battery_limits_and_no_export():
+    for mode in ("timer", "setpoint", "naive", "acen", "perfect"):
+        b = acen.batt(200, 60); r = acen.run(b, D, X, mode, START); p = r["batt"].astype(float)
+        soc = 100 + np.cumsum(np.where(p > 0, p*b.eta_c, p/b.eta_d))
+        assert np.abs(p).max() <= 60.01 and soc.min() >= .05*200 - .1 and soc.max() <= .95*200 + .1, mode
+        assert r["grid"].min() >= 0, mode
+
+
+def test_recharging_never_sets_the_monthly_peak():
+    """Regression: an early version refilled the battery mid-peak and made the bill worse."""
+    mo = D["month"][START:]
+    for c in ("Theo", "Lee", "Nona"):
+        r = acen.run(acen.batt(200, 100), D, E[c].values, "acen", START); raw = E[c].values[START:]
+        for m in range(1, 13):
+            i = mo == m; assert r["grid"][i].max() <= raw[i].max() + .1, (c, m)
+
+
+def test_bill_by_hand():
+    g = np.full(1000, 100.)                                  # 100,000 kWh at a steady 100 kW
+    w, s = acen.bill("26", g, np.full(1000, 1)), acen.bill("25", g, np.full(1000, 7))
+    assert abs(w["total"] - (12194.70 + 1747.00 + 436.32)) < .01
+    assert abs(s["total"] - (20000*.166215 + 80000*.149144 + 50*11.00 - 50*.41 + 91.18)) < .01
+
+
+def test_event_delivers_what_was_promised():
+    q = savings.battery(X, D, START, 200, 100, dr=True)
+    assert q["event_kw"] > .95 * savings.commitment(200, 100)
+
+
+def test_pick_outlets():
+    w = fp([5, 9, 14]); pick = lambda level, cap=40: acen.L.acen_pick_outlets(w, 3, f(1), f(level), f(cap))
+    # total is 29 W: to get under 12 W, 5+14 = 19 W is enough, so it must not take 9+14 = 23 W
+    assert pick(30) == 0 and pick(25) == 0b001 and pick(20) == 0b010 and pick(12) == 0b101 and pick(0) == 0b111
+    assert pick(0, 20) == 0b101
+
+
+def test_ledger_balances():
+    class Ledger(C.Structure): _fields_ = [(k, C.c_double) for k in "load solar grid charged discharged self_use hours".split()]
+    acen.L.acen_ledger_net.restype = C.c_double; l = Ledger(); r = np.random.default_rng(3); soc = s0 = 50.; b = acen.batt(100, 20)
+    for _ in range(5000):
+        p = r.uniform(-20, 20); p = min(p, (95 - soc)/.94) if p > 0 else max(p, -(soc - 5)*.94)
+        acen.L.acen_ledger_add(C.byref(l), f(30), f(8), f(p), f(.5), f(1)); soc += p*.94 if p > 0 else p/.94
+    net = acen.L.acen_ledger_net(C.byref(l), C.c_double(soc - s0))
+    assert abs((l.load - l.grid) + (soc - s0) - net) < .5     # grid energy avoided, plus what is still stored
+    assert l.charged - l.discharged - (soc - s0) > 0          # a battery always loses some
+
+
+if __name__ == "__main__":
+    for k, v in list(globals().items()):
+        if k.startswith("test_"): v(); print("ok  ", k)

@@ -1,0 +1,43 @@
+{
+ "design_kwh": 200,
+ "design_kw": 100,
+ "schools": {
+  "tuned": 33,
+  "unseen": 32,
+  "comparable": 6
+ },
+ "methods_mean": {
+  "timer": 894,
+  "setpoint": 2838,
+  "naive": 3242,
+  "acen": 3447,
+  "perfect": 6174
+ },
+ "forecast_error": {
+  "acen": 0.1192,
+  "last_week": 0.1819
+ },
+ "median": {
+  "sqft": 282600,
+  "peak_kw": 864,
+  "bill_before": 574869,
+  "peak_shaving_only": 4358,
+  "peak_shaving": 4120,
+  "event_kw": 47,
+  "demand_response_max": 6129,
+  "total_max": 10192,
+  "total_half": 7156,
+  "extra_kwh": 2914,
+  "after_hours_kwh": 19119,
+  "after_hours_alerts": 44,
+  "after_hours_value": 2332
+ },
+ "lowest_total_max": 6334,
+ "lowest_total_half": 3309,
+ "dr_rate_needed_for_5000_median": 18.7,
+ "schools_over_5000": {
+  "peak_only": 2,
+  "half": 5,
+  "max": 6
+ }
+}
