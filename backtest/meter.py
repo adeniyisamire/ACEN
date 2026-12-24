@@ -14,13 +14,14 @@ def _even(s, hours):
     return s, gap
 
 
-def read(path, meter=None, time=None, use=None, unit="kwh"):
+def read(path, meter=None, time=None, use=None, unit="kwh", channel="KWH"):
     if path.lower().endswith((".xlsx", ".xlsm")):
         import openpyxl
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         names = [w.title for w in wb]; pick = [n for n in names if meter and meter in n] or ([] if meter else names)
         if len(pick) != 1: raise SystemExit("Choose one meter with --meter: " + ", ".join(names))
-        rows = [r for r in wb[pick[0]].iter_rows(min_row=3, values_only=True) if r[1] is not None and str(r[4]).upper() == "KWH"]
+        rows = [r for r in wb[pick[0]].iter_rows(min_row=3, values_only=True) if r[1] is not None and str(r[4]).upper() == channel]
+        if not rows: raise SystemExit(f"No {channel} readings in {pick[0]}")
         s = pd.Series([float(r[3]) for r in rows], pd.DatetimeIndex([r[1] for r in rows])).sort_index(); unit = "kwh"
     else:
         d = pd.read_csv(path); t = time or d.columns[0]; u = use or d.columns[1]

@@ -27,6 +27,20 @@ Those building figures assume PSE pays its published *maximum* for demand respon
 
 The battery itself might cost about $56,000 to $116,000 ([$280 to $580 per kWh](https://mgrid.org/?p=4939), trade press, before any grant or tax credit). At the median that is **5.5 to 11.4 years to pay back** at the full rate and **7.8 to 16.2 years** at half. Get real quotes before anyone relies on this.
 
+## Do the free things first
+
+A battery is the most expensive way to save. Easing 40 kW of heating and cooling for up to an hour at the monthly peak uses the same ACEN controller and no battery:
+
+| Six Skyline-sized schools, median | Saved per year | Days used |
+|---|---|---|
+| Ease HVAC at the peak | $1,599 | 49 |
+| 100 kWh battery alone | $2,765 | |
+| 100 kWh battery *after* easing HVAC | $1,186 more | |
+
+So check in this order: forgotten schedules, overnight motors, HVAC easing, and only then a battery. Easing HVAC is simulated and needs the building's control system and a comfort check.
+
+`opportunities.py` runs that search on any school's meter. It applies each saving to the load left by the ones before it, so nothing is counted twice, and labels every row MODELED or FEASIBLE. Nothing is called VERIFIED until `verify.py` has measured a real test with an error margin.
+
 ## Where the money comes from
 
 Skyline is served by Puget Sound Energy (PSE). PSE's large-school rates charge the **same price per kWh at every hour**, so "charge when power is cheap" saves nothing here. ACEN goes after what PSE does charge for:
@@ -68,25 +82,32 @@ The controller in `core/` is under 250 lines of plain C. The same file is compil
 | `backtest/` | Replays real school meters through the core |
 | `data/` | Hourly meters of 72 Washington DC schools, 2016 and 2017 |
 | `results/` | Every number and chart on this page |
-| `tests/` | Ten checks, including that the controller never sees future data |
+| `tests/` | Twelve checks, including that the controller never sees future data |
 
 ## Run it
 
 ```
 pip install -r requirements.txt        # also needs a C compiler (gcc or clang)
 python tests/test_acen.py
-python backtest/run_backtest.py        # reproduces every number above
+python backtest/run_backtest.py        # reproduces the savings numbers
+python backtest/flex_vs_battery.py     # reproduces the HVAC table
 python backtest/charts.py
 ```
 
-**With your own school's meter.** Both tools read PSE's interval workbook or a CSV, at 15, 30 or 60 minutes:
+**With your own school's meter.** These tools read PSE's interval workbook or a CSV, at 15, 30 or 60 minutes:
 
 ```
 python backtest/schedule_audit.py intervals.xlsx --meter P123 --closed 2025-12-22:2026-01-02
+python backtest/opportunities.py intervals.xlsx --meter P123 --schedule 26 --closed 2025-12-22:2026-01-02
 python backtest/my_school.py intervals.xlsx --meter P123 --schedule 26 --kwh 100
+python backtest/verify.py intervals.xlsx --meter P123 --test 2027-01-16:2027-01-17
 ```
 
-The second needs at least 90 days. Ask district Facilities for 12 months of interval data and the rate schedule of each meter. Get permission before you publish a school's data.
+`opportunities.py` needs about a year and `my_school.py` at least 90 days. Ask district Facilities for 12 months of interval data and the rate schedule of each meter. Get permission before you publish a school's data.
+
+## Tried and rejected
+
+Each was tuned on 33 schools and dropped for not beating the current controller by a meaningful amount: mixing in last week's pattern (worse at every size), replaying past forecast errors (no gain worth its memory), sharing learning between neighboring hours, and weighting training toward heavy days (both under 3%).
 
 ## What is not proven yet
 

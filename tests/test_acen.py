@@ -102,6 +102,32 @@ def test_15_minute_run_agrees_with_hourly():
     assert abs(u - v) < .005 * u
 
 
+def _pretend_school():
+    import pandas as pd
+    ix = pd.date_range("2025-10-01", periods=96*365, freq="15min"); r = np.random.default_rng(8); h = ix.hour + ix.minute/60
+    import meter
+    shut = meter.closed_days(ix); is_shut = shut.reindex(ix.normalize()).values
+    x = 150 + 80.*((h >= 5) & (h < 19)) + 120*np.exp(-((h - 11)/3.)**2)*~is_shut*np.repeat(r.uniform(.8, 1.25, 365), 96) + r.normal(0, 5, len(ix))
+    return pd.Series(x, ix), shut
+
+
+def test_stacked_savings_never_double_count():
+    import opportunities as O
+    s, _ = _pretend_school(); t, i = O.find(s, .25, "26", share=1.); t = t.set_index("name")
+    timers = t[t.evidence == "FEASIBLE"]
+    assert abs(timers.loc["Stop the timer on closed days"].kwh / (80*14*i["audit"]["closed_days"]) - 1) < .08
+    assert timers.kwh.sum() <= 80*14*365*1.02 and t.plan.sum() < i["bill"]
+    assert not (t.evidence == "VERIFIED").any()
+
+
+def test_verifier_finds_real_savings_and_ignores_noise():
+    import pandas as pd, verify
+    s, shut = _pretend_school(); test = pd.date_range("2026-03-07", "2026-03-08"); h = s.index.hour
+    assert not verify.check(s, .25, test, (5, 19), shut)["verified"]
+    cut = s - 80.*((h >= 5) & (h < 19) & s.index.normalize().isin(test)); r = verify.check(cut, .25, test, (5, 19), shut)
+    assert r["verified"] and abs(r["kwh"] - 80*14*2) < r["margin"] + 1
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok  ", k)
