@@ -77,12 +77,12 @@ The controller in `core/` is under 250 lines of plain C. The same file is compil
 | Folder | What is in it |
 |---|---|
 | `core/` | Forecaster, peak controller, ledger |
-| `firmware/` | Classroom node for the ESP32-S3 |
-| `hardware/` | [Build guide and wiring](hardware/BUILD.md), [parts list](hardware/parts.csv), print files |
+| `firmware/` | Classroom node and wall reader for the ESP32-S3 |
+| `hardware/` | [Build guide and wiring](hardware/BUILD.md), [parts list](hardware/parts.csv), print files, and the [wall reader](hardware/wall_reader/README.md) |
 | `backtest/` | Replays real school meters through the core |
 | `data/` | Hourly meters of 72 Washington DC schools, 2016 and 2017 |
 | `results/` | Every number and chart on this page |
-| `tests/` | Twelve checks, including that the controller never sees future data |
+| `tests/` | Thirteen checks, including that the controller never sees future data |
 
 ## Run it
 

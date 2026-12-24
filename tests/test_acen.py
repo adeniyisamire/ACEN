@@ -128,6 +128,13 @@ def test_verifier_finds_real_savings_and_ignores_noise():
     assert r["verified"] and abs(r["kwh"] - 80*14*2) < r["margin"] + 1
 
 
+def test_reader_match_sees_the_timer():
+    import pandas as pd, reader_match
+    s, _ = _pretend_school(); s = s["2026-02-02":"2026-02-15"]; m = pd.date_range(s.index[0], s.index[-1], freq="min")
+    t = reader_match.match(pd.Series(((m.hour >= 5) & (m.hour < 19)).astype(int), m), s, .25); up, dn = t[t.air == "starts"].meter_kw, t[t.air == "stops"].meter_kw
+    assert len(t) >= 26 and (up > 0).all() and (dn < 0).all() and 65 < up.median() < 95
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok  ", k)
