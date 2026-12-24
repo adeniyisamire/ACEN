@@ -12,12 +12,14 @@ enum { M_NONE, M_TIMER, M_SETPOINT, M_ACEN, M_NAIVE, M_PERFECT };
  * M_SETPOINT hold last year's level, raise it only when it breaks (no forecast)
  * M_ACEN     learned forecast          M_NAIVE  "same as last week" forecast
  * M_PERFECT  told the true future: the best any controller could do
+ * fine[] is optional: `sub` readings per hour (4 for a 15-minute meter). Planning stays
+ * hourly on load[]; the battery then follows, and is billed on, every fine reading.
  * err[4] = {sum|ACEN error|, sum|last-week error|, sum load, count}, 24 h ahead */
 void run(const acen_batt *b, const float *load, const float *sol, const float *sol_fc,
          const float *temp, const float *temp_fc, const uint8_t *hr, const int *mi,
          const uint8_t *sd, const float *promise, int n, int start, int mode,
          float floor_factor, float margin, float forget,
-         float *grid, float *batt, float *fc24, double *err) {
+         const float *fine, int sub, float *grid, float *batt, float *fc24, double *err) {
   static acen_model m; float mean = 0, x[ACEN_NF];
   for (int i = 0; i < start; i++) mean += load[i];
   acen_model_init(&m, mean / start); if (err) memset(err, 0, 4 * sizeof *err);
@@ -54,7 +56,7 @@ void run(const acen_batt *b, const float *load, const float *sol, const float *s
           flr = floor_factor * safe; safe *= mode == M_SETPOINT ? floor_factor : 0.8f;
         }
       }
-      float L = load[i], S = sol[i], p = 0, level = flr;
+      float level = flr;
       if (mode >= M_ACEN) {
         float net[ACEN_H], pr[ACEN_H];
         for (int k = 0; k < ACEN_H; k++) {
@@ -65,20 +67,23 @@ void run(const acen_batt *b, const float *load, const float *sol, const float *s
         }
         level = acen_level(b, net, pr, ACEN_H, soc, flr);
       }
-      if (mode == M_TIMER) {
-        float use = b->kwh * (b->soc_max - b->soc_min);
-        if (sd[i] && hr[i] >= 8 && hr[i] < 16) p = -MN(MN(b->kw, use * b->eta_d / 8.f), MX(0.f, L - S));
-        else if (hr[i] < 6) p = MN(b->kw, use / b->eta_c / 6.f);
-        float room = (b->soc_max * b->kwh - soc) / b->eta_c, have = (soc - b->soc_min * b->kwh) * b->eta_d;
-        p = MX(-MX(0.f, have), MN(MX(0.f, room), p));
-      } else if (mode != M_NONE) {
-        float lv = level;
-        if (promise && promise[i] > 0.f) lv = MN(lv, L - S - promise[i]);
-        p = acen_battery_power(b, lv, MX(billed, safe), L, S, soc, 1.f);
+      for (int q = 0; q < sub; q++) {
+        float L = fine ? fine[i*sub+q] : load[i], S = sol[i], p = 0, dt = 1.f / sub;
+        if (mode == M_TIMER) {
+          float use = b->kwh * (b->soc_max - b->soc_min);
+          if (sd[i] && hr[i] >= 8 && hr[i] < 16) p = -MN(MN(b->kw, use * b->eta_d / 8.f), MX(0.f, L - S));
+          else if (hr[i] < 6) p = MN(b->kw, use / b->eta_c / 6.f);
+          float room = (b->soc_max * b->kwh - soc) / b->eta_c / dt, have = (soc - b->soc_min * b->kwh) * b->eta_d / dt;
+          p = MX(-MX(0.f, have), MN(MX(0.f, room), p));
+        } else if (mode != M_NONE) {
+          float lv = MX(level, billed);
+          if (promise && promise[i] > 0.f) lv = MN(lv, L - S - promise[i]);
+          p = acen_battery_power(b, lv, MX(billed, safe), L, S, soc, dt);
+        }
+        soc = acen_step_soc(b, soc, p, dt);
+        grid[(i-start)*sub+q] = L - S + p; if (batt) batt[(i-start)*sub+q] = p;
+        billed = MX(billed, L - S + p); flr = MX(flr, billed); /* already billed: no point staying below */
       }
-      soc = acen_step_soc(b, soc, p, 1.f);
-      grid[i-start] = L - S + p; if (batt) batt[i-start] = p;
-      billed = MX(billed, L - S + p); flr = MX(flr, billed); /* already billed: no point staying below */
     }
     t[i] = temp[i]; acen_features(x, load, t, sd, i, i, m.scale);
     acen_learn(&m, hr[i], x, load[i], forget); acen_solve(&m, hr[i]);

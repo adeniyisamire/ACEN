@@ -33,7 +33,8 @@ Skyline is served by Puget Sound Energy (PSE). PSE's large-school rates charge t
 
 1. **Lower monthly peaks.** Schedule 26 bills the highest demand of each month at $17.47 per kW from October to March and $10.26 from April to September. One bad hour sets the whole month.
 2. **Demand response.** [PSE Flex C&I](https://www.pse.com/en/business-incentives/energy-management-programs/flex-c-i) pays schools up to $130 per kW a year to cut use during short grid events. ACEN reserves battery for the event and still protects the monthly peak.
-3. **After-hours waste (needs no battery).** ACEN flags nights and days off that run 15% above both its forecast and the usual level. In the six schools these alerts were worth $1,610 to $5,900 a year *if someone acted on every one*. That is not included in any total above.
+3. **Forgotten schedules (needs no battery).** `schedule_audit.py` finds equipment that switches on and off by timer while the building is closed. Check this first: it can be worth more than the battery, and fixing it is a settings change.
+4. **After-hours waste (needs no battery).** ACEN flags nights and days off that run 15% above both its forecast and the usual level. In the six schools these alerts were worth $1,610 to $5,900 a year *if someone acted on every one*. That is not included in any total above.
 
 Rates: [PSE Electric Summary, 1 October 2026](https://www.pse.com/-/media/Project/PSE/Portal/Rate-documents/summ_elec_prices_2026_10_01.pdf).
 
@@ -67,7 +68,7 @@ The controller in `core/` is under 250 lines of plain C. The same file is compil
 | `backtest/` | Replays real school meters through the core |
 | `data/` | Hourly meters of 72 Washington DC schools, 2016 and 2017 |
 | `results/` | Every number and chart on this page |
-| `tests/` | Eight checks, including that the controller never sees future data |
+| `tests/` | Ten checks, including that the controller never sees future data |
 
 ## Run it
 
@@ -78,18 +79,19 @@ python backtest/run_backtest.py        # reproduces every number above
 python backtest/charts.py
 ```
 
-**With Skyline's own data**, which is the number that counts:
+**With your own school's meter.** Both tools read PSE's interval workbook or a CSV, at 15, 30 or 60 minutes:
 
 ```
-python backtest/my_school.py meter.csv --schedule 26
+python backtest/schedule_audit.py intervals.xlsx --meter P123 --closed 2025-12-22:2026-01-02
+python backtest/my_school.py intervals.xlsx --meter P123 --schedule 26 --kwh 100
 ```
 
-It takes a PSE interval export (15-minute or hourly, at least 90 days). Ask district Facilities for 12 months or more of interval data and one recent bill showing the rate schedule and billed demand.
+The second needs at least 90 days. Ask district Facilities for 12 months of interval data and the rate schedule of each meter. Get permission before you publish a school's data.
 
 ## What is not proven yet
 
-- **No Skyline data is used.** The six schools are 235,000 to 325,000 sq ft (Skyline is [about 263,300](https://activeprojects.issaquahwa.gov/AAS20-00012/AAS20-00012_2R_Project-Narrative_2021-02-24.pdf)), but they are in Washington DC, with hotter summers and different buildings, and the data is from 2017.
-- **The data is hourly.** Utilities usually bill demand over shorter intervals, so real peaks are sharper than these.
+- **No Skyline data is used on this page.** The six schools are 235,000 to 325,000 sq ft (Skyline is [about 263,300](https://activeprojects.issaquahwa.gov/AAS20-00012/AAS20-00012_2R_Project-Narrative_2021-02-24.pdf)), but they are in Washington DC, with hotter summers and different buildings, and the data is from 2017.
+- **This data is hourly.** Utilities usually bill demand over shorter intervals, so real peaks are sharper than these. `my_school.py` handles 15-minute data.
 - **Skyline's rate schedule is assumed** from its size.
 - **Demand response is modeled, not contracted.** PSE's page does not say whether batteries qualify, so ask FlexCI@pse.com. It also does not publish how many events it calls. This assumes 10 three-hour events each winter and summer, on the most extreme school days.
 - **Assumed:** 88% round-trip battery efficiency, 0.2 kW of constant standby use, a weather forecast about 1.5 °C off, and federal holidays in place of the district calendar.

@@ -85,6 +85,23 @@ def test_ledger_balances():
     assert l.charged - l.discharged - (soc - s0) > 0          # a battery always loses some
 
 
+def test_audit_finds_a_hidden_schedule():
+    import meter, pandas as pd, schedule_audit
+    ix = pd.date_range("2026-01-01", periods=96*120, freq="15min"); r = np.random.default_rng(5); h = ix.hour + ix.minute/60
+    load = 200 + 40*np.sin((h - 8)/24*2*np.pi) + r.normal(0, 6, len(ix)); shut = meter.closed_days(ix)
+    assert schedule_audit.audit(pd.Series(load, ix), .25, shut) is None
+    a = schedule_audit.audit(pd.Series(load + 80.*((h >= 5) & (h < 19)), ix), .25, shut)
+    assert a["on"] == 5 and a["off"] == 19 and 65 < a["kw"] < 90
+
+
+def test_15_minute_run_agrees_with_hourly():
+    b = acen.batt(200, 100); a = acen.run(b, D, X, "acen", START)["grid"]
+    assert np.array_equal(a, acen.run(b, D, X, "acen", START, fine=X)["grid"])
+    q = acen.run(b, D, X, "acen", START, fine=np.repeat(X, 4))["grid"]; mo = D["month"][START:]     # a battery can now run out mid-hour
+    u, v = acen.bill("26", a, mo)["total"], acen.bill("26", q, np.repeat(mo, 4), .25)["total"]
+    assert abs(u - v) < .005 * u
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok  ", k)

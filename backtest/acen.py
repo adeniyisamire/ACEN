@@ -40,11 +40,11 @@ def winter(month):
     return month >= 10 or month <= 3
 
 
-def bill(sched, grid, month):
-    """Yearly bill -> dict(energy, demand, basic, total). grid: hourly kW; month: 1..12 per hour."""
+def bill(sched, grid, month, hours=1.):
+    """Bill -> dict(energy, demand, basic, total). grid: kW per reading; month: 1..12 per reading; hours: length of a reading."""
     r = RATES[sched]; e = d = 0.
     for m in np.unique(month):
-        g = np.maximum(grid[month == m], 0); k = g.sum(); pk = g.max(); w = winter(m)
+        g = np.maximum(grid[month == m], 0); k = g.sum() * hours; pk = g.max(); w = winter(m)
         t1 = min(k, r["tier"]) if r["tier"] else k
         e += t1 * (r["e1_win"] if w else r["e1_sum"]) + (k - t1) * r["e2"]
         rate = r["d_win"] if w else r["d_sum"]
@@ -57,15 +57,17 @@ def _p(a, t):
     return None if a is None else np.ascontiguousarray(a, t).ctypes.data_as(C.c_void_p)
 
 
-def run(b, D, load, mode, start, solar=None, solar_fc=None, promise=None,
+def run(b, D, load, mode, start, fine=None, solar=None, solar_fc=None, promise=None,
         floor_factor=.6, margin=.75, forget=.99):
-    n = len(load); z = np.zeros(n, np.float32); g, p, f1 = (np.zeros(n - start, np.float32) for _ in range(3))
+    n = len(load); sub = len(fine) // n if fine is not None else 1; z = np.zeros(n, np.float32)
+    g, p, f1 = np.zeros((n - start) * sub, np.float32), np.zeros((n - start) * sub, np.float32), np.zeros(n - start, np.float32)
     e = (C.c_double * 4)()
     keep = [np.ascontiguousarray(a, np.float32) for a in
             (load, z if solar is None else solar, z if solar_fc is None else solar_fc, D["temp"], D["temp_fc"])]
     pr = None if promise is None else np.ascontiguousarray(promise, np.float32)
+    fi = None if fine is None else np.ascontiguousarray(fine, np.float32)
     hr, mi, sd = np.ascontiguousarray(D["hour"], np.uint8), np.ascontiguousarray(D["bill"], np.int32), np.ascontiguousarray(D["school"], np.uint8)
     v = lambda a: None if a is None else a.ctypes.data_as(C.c_void_p)
     L.run(C.byref(b), *map(v, keep), v(hr), v(mi), v(sd), v(pr), n, start, MODES[mode],
-          f(floor_factor), f(margin), f(forget), v(g), v(p), v(f1), e)
+          f(floor_factor), f(margin), f(forget), v(fi), sub, v(g), v(p), v(f1), e)
     return dict(grid=g, batt=p, fc24=f1, err=np.array(e))
