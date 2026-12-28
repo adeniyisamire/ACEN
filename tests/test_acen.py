@@ -128,6 +128,28 @@ def test_verifier_finds_real_savings_and_ignores_noise():
     assert r["verified"] and abs(r["kwh"] - 80*14*2) < r["margin"] + 1
 
 
+def test_event_days_are_never_counted_as_savings():
+    import meter, opportunities as O, pandas as pd, tempfile
+    s, shut = _pretend_school(); sat = [str(d.date()) for d in shut.index if d.dayofweek == 5][:20]
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as g: g.write("# games\n" + "\n".join(sat[:-1]) + f"\n{sat[-1]}  # last one\n")
+    assert meter.date_args([g.name]) == sat; os.remove(g.name)
+    k = meter.day_kinds(s.index, events=sat); assert (k == 2).sum() == 20 and (k == 1).sum() == shut.sum() - 20 and (k[k == 2].index.dayofweek == 5).all()
+    kwh = lambda ev: O.find(s, .25, "26", share=1., events=ev)[0].set_index("name").kwh; a, b = kwh(()), kwh(sat); n = "Stop the timer on closed days"
+    assert abs((a[n] - b[n]) / (80*14*20) - 1) < .08                                   # exactly the event days are gone
+    n = "School days: start 1 h later, stop 1 h earlier"; assert abs(a[n] - b[n]) < .02 * a[n]      # and they did not become school days
+
+
+def test_overnight_separates_cold_protection_from_constant_load():
+    import overnight, pandas as pd, tempfile
+    ix = pd.date_range("2025-10-01", periods=96*365, freq="15min"); r = np.random.default_rng(4)
+    f = pd.Series(52 + 18*np.sin((ix.dayofyear - 110)/365*2*np.pi) + np.repeat(r.normal(0, 5, 365), 96), ix); noise = r.normal(0, 4, len(ix))
+    flat = overnight.split(pd.Series(100 + noise, ix), f)[1]; frost = overnight.split(pd.Series(60 + 40.*(f < 40) + noise, ix), f)[1]
+    assert flat["always"] > .97 and flat["follows_cold"] < 2
+    assert abs(frost["follows_cold"] - 40) < 2 and abs(frost["always"] - .6) < .03
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as g: g.write("latitude,longitude\n47.6,-122.0\n\ntime,temperature_2m (C)\n2026-01-01T00:00,0\n2026-01-01T01:00,10\n2026-01-01T02:00,\n")
+    w = overnight.weather(g.name, "C"); os.remove(g.name); assert list(w) == [32, 50]
+
+
 def test_reader_match_sees_the_timer():
     import pandas as pd, reader_match
     s, _ = _pretend_school(); s = s["2026-02-02":"2026-02-15"]; m = pd.date_range(s.index[0], s.index[-1], freq="min")

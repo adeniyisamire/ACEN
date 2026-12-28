@@ -2,6 +2,7 @@
 
 Understands Puget Sound Energy's "Load Profile Intervals" workbook (one sheet per
 meter, with energy and reactive power mixed in one column) and plain CSV files."""
+import os
 import numpy as np, pandas as pd
 
 
@@ -32,10 +33,28 @@ def read(path, meter=None, time=None, use=None, unit="kwh", channel="KWH"):
     return s, hours, gap
 
 
-def closed_days(index, extra=()):
-    """Weekends, federal holidays and any extra dates or FROM:TO ranges."""
+def date_args(items):
+    """Dates typed as DATE or FROM:TO, or the name of a text file with one of those per line (# starts a comment)."""
+    out = []
+    for e in items:
+        out += [w for w in (l.split("#")[0].strip() for l in open(e)) if w] if os.path.isfile(e) else [e]
+    return out
+
+
+def in_dates(day, items):
+    hit = np.zeros(len(day), bool)
+    for e in date_args(items):
+        a, _, b = e.partition(":"); hit |= np.asarray((day >= a) & (day <= (b or a)))
+    return hit
+
+
+def closed_days(index, extra=(), events=()):
+    """Weekends, federal holidays and any extra dates or FROM:TO ranges, minus days with an event in the building."""
     from pandas.tseries.holiday import USFederalHolidayCalendar
     day = index.normalize().unique(); shut = (day.dayofweek >= 5) | day.isin(USFederalHolidayCalendar().holidays(day[0], day[-1]))
-    for e in extra:
-        a, _, b = e.partition(":"); shut = shut | ((day >= a) & (day <= (b or a)))
-    return pd.Series(np.asarray(shut), day)
+    return pd.Series((np.asarray(shut) | in_dates(day, extra)) & ~in_dates(day, events), day)
+
+
+def day_kinds(index, extra=(), events=()):
+    """0 school day, 1 closed, 2 closed to classes but in use for an event. Event days are only ever compared with each other."""
+    k = closed_days(index, extra, events).astype(int); k[in_dates(k.index, events)] = 2; return k

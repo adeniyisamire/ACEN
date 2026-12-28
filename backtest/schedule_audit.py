@@ -32,7 +32,8 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("file"); a.add_argument("--meter"); a.add_argument("--time"); a.add_argument("--use"); a.add_argument("--unit", choices=["kwh", "kw"], default="kwh")
     a.add_argument("--rate", type=float, default=.121947, help="$ per kWh, all charges"); a.add_argument("--closed", nargs="*", default=[], help="extra closed dates, DATE or FROM:TO")
-    o = a.parse_args(); s, h, gap = meter.read(o.file, o.meter, o.time, o.use, o.unit); shut = meter.closed_days(s.index, o.closed); r = audit(s, h, shut)
+    a.add_argument("--events", nargs="*", default=[], help="days the building was in use although closed to classes: DATE, FROM:TO, or a text file of them")
+    o = a.parse_args(); s, h, gap = meter.read(o.file, o.meter, o.time, o.use, o.unit); shut = meter.closed_days(s.index, o.closed, o.events); r = audit(s, h, shut)
     print(f"{len(s)*h/24:.0f} days, {gap:.2%} filled in, {shut.sum()} closed days")
     night = s[(s.index.hour >= 1) & (s.index.hour < 3)].mean(); print(f"Always-on load at 1-3 am: {night:.0f} kW, {night/s.mean():.0%} of all energy used")
     if r is None: print("No repeating closed-day schedule found.")
@@ -40,3 +41,4 @@ if __name__ == "__main__":
         t = lambda x: f"{int(x):02d}:{round(x % 1 * 60):02d}"
         print(f"On closed days about {r['kw']:.0f} kW switches on at {t(r['on'])} and off at {t(r['off'])}, on {r['seen']:.0%} of them.")
         print(f"That is {r['closed_kwh']:,.0f} kWh, or ${r['closed_kwh']*o.rate:,.0f}, over this period if none of it is needed. Ask facilities what it is.")
+        if not o.events: print("No --events given, so every weekend and holiday was treated as empty. Get the building's event calendar before quoting this.")

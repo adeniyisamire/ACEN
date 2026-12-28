@@ -4,3 +4,8 @@ __pycache__/
 .pio/
 build/
 .DS_Store
+
+# private: never commit a real school's meter, weather or event files
+intervals*
+weather*.csv
+events*.txt
