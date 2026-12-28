@@ -37,7 +37,7 @@ A battery is the most expensive way to save. Easing 40 kW of heating and cooling
 | 100 kWh battery alone | $2,765 | |
 | 100 kWh battery *after* easing HVAC | $1,186 more | |
 
-So check in this order: forgotten schedules, overnight motors, HVAC easing, and only then a battery. Easing HVAC is simulated and needs the building's control system and a comfort check.
+So check in this order: schedules that run while the building is empty, overnight motors, HVAC easing, and only then a battery. Easing HVAC is simulated and needs the building's control system and a comfort check.
 
 `opportunities.py` runs that search on any school's meter. It applies each saving to the load left by the ones before it, so nothing is counted twice, and labels every row MODELED or FEASIBLE. Nothing is called VERIFIED until `verify.py` has measured a real test with an error margin.
 
@@ -47,7 +47,7 @@ Skyline is served by Puget Sound Energy (PSE). PSE's large-school rates charge t
 
 1. **Lower monthly peaks.** Schedule 26 bills the highest demand of each month at $17.47 per kW from October to March and $10.26 from April to September. One bad hour sets the whole month.
 2. **Demand response.** [PSE Flex C&I](https://www.pse.com/en/business-incentives/energy-management-programs/flex-c-i) pays schools up to $130 per kW a year to cut use during short grid events. ACEN reserves battery for the event and still protects the monthly peak.
-3. **Forgotten schedules (needs no battery).** `schedule_audit.py` finds equipment that switches on and off by timer while the building is closed. Check this first: it can be worth more than the battery, and fixing it is a settings change.
+3. **Schedules that run while the building is empty (needs no battery).** `schedule_audit.py` finds equipment that switches on and off by timer on days without classes. Check this first: it can be worth more than the battery. **No classes does not mean empty.** Schools host games, rentals and rehearsals, and a schedule may run every day on purpose. Give the tools the event calendar with `--events` so those days are not counted, and ask the people who run the building before calling anything waste.
 4. **After-hours waste (needs no battery).** ACEN flags nights and days off that run 15% above both its forecast and the usual level. In the six schools these alerts were worth $1,610 to $5,900 a year *if someone acted on every one*. That is not included in any total above.
 
 Rates: [PSE Electric Summary, 1 October 2026](https://www.pse.com/-/media/Project/PSE/Portal/Rate-documents/summ_elec_prices_2026_10_01.pdf).
@@ -82,7 +82,7 @@ The controller in `core/` is under 250 lines of plain C. The same file is compil
 | `backtest/` | Replays real school meters through the core |
 | `data/` | Hourly meters of 72 Washington DC schools, 2016 and 2017 |
 | `results/` | Every number and chart on this page |
-| `tests/` | Thirteen checks, including that the controller never sees future data |
+| `tests/` | Fifteen checks, including that the controller never sees future data |
 
 ## Run it
 
@@ -98,12 +98,15 @@ python backtest/charts.py
 
 ```
 python backtest/schedule_audit.py intervals.xlsx --meter P123 --closed 2025-12-22:2026-01-02
-python backtest/opportunities.py intervals.xlsx --meter P123 --schedule 26 --closed 2025-12-22:2026-01-02
+python backtest/opportunities.py intervals.xlsx --meter P123 --schedule 26 --closed 2025-12-22:2026-01-02 --events events.txt
+python backtest/overnight.py intervals.xlsx weather.csv --meter P123 --temp-unit F
 python backtest/my_school.py intervals.xlsx --meter P123 --schedule 26 --kwh 100
 python backtest/verify.py intervals.xlsx --meter P123 --test 2027-01-16:2027-01-17
 ```
 
 `opportunities.py` needs about a year and `my_school.py` at least 90 days. Ask district Facilities for 12 months of interval data and the rate schedule of each meter. Get permission before you publish a school's data.
+
+`events.txt` has one date (`2026-01-10`) or range (`2026-01-10:2026-01-11`) per line, for days the building was in use although closed to classes. `overnight.py` compares the 1 to 4 am load on mild and cold nights. Load that is just as high on a mild night is not there to protect pipes from freezing. It shows what cold weather cannot explain, not what is wasteful.
 
 ## Tried and rejected
 

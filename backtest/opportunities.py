@@ -4,6 +4,8 @@
         --closed 2025-12-22:2026-01-02 --staffed 2026-06-17:2026-08-26
 
 --closed   nobody in the building (weekends and federal holidays are added for you)
+--events   closed days when the building was in use anyway (games, rentals): dates or a text file of them.
+           No timer saving is counted on these days.
 --staffed  weekdays with no classes but staff at work, such as summer
 
 Every opportunity is applied to the load left over by the ones above it, and the
@@ -34,10 +36,10 @@ def motor_nights(s, kvar, hours, r):
     return max(drop, 0.), int(low.sum()), normal, np.where(extra, np.clip(s.values - kw0, 0, None), 0.)
 
 
-def find(s, hours, sched, closed=(), staffed=(), kvar=None, share=SHARE, start=None):
+def find(s, hours, sched, closed=(), staffed=(), kvar=None, share=SHARE, events=()):
     day = s.index.normalize(); hr = s.index.hour + s.index.minute / 60; month = s.index.month.values
-    shut = meter.closed_days(s.index, closed); allshut = meter.closed_days(s.index, list(closed) + list(staffed)); r = audit(s, hours, shut)
-    is_shut, is_all = shut.reindex(day).values, allshut.reindex(day).values
+    shut = meter.closed_days(s.index, closed, events); allshut = meter.closed_days(s.index, list(closed) + list(staffed), events); r = audit(s, hours, shut)
+    is_shut, is_all = shut.reindex(day).values, allshut.reindex(day).values; busy = meter.in_dates(day, events)
     bill = lambda x: acen.bill(sched, x, month, hours)["total"]; x = s.values.copy(); out = []
     def cut(name, kw, why, level, frac):
         nonlocal x
@@ -49,7 +51,7 @@ def find(s, hours, sched, closed=(), staffed=(), kvar=None, share=SHARE, start=N
         cut("Stop the timer on closed days", step * win * is_shut, ev, "FEASIBLE", share)
         cut("Same timer, staffed days without classes", step * win * (is_all & ~is_shut), ev, "FEASIBLE", share)
         edge = ((hr >= r["on"]) & (hr < r["on"] + 1)) | ((hr >= r["off"] - 1) & (hr < r["off"]))
-        cut("School days: start 1 h later, stop 1 h earlier", step * edge * ~is_all, ev, "FEASIBLE", share)
+        cut("School days: start 1 h later, stop 1 h earlier", step * edge * ~is_all * ~busy, ev, "FEASIBLE", share)
     if kvar is not None:
         drop, n, normal, extra = motor_nights(s, kvar, hours, r)
         if n >= 3: cut("Overnight motors that can stop", drop * normal, f"{drop:.0f} kW was off on {n} nights", "FEASIBLE", share)
@@ -72,13 +74,14 @@ def find(s, hours, sched, closed=(), staffed=(), kvar=None, share=SHARE, start=N
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("file"); a.add_argument("--meter"); a.add_argument("--schedule", choices=["25", "26"], required=True); a.add_argument("--time"); a.add_argument("--use"); a.add_argument("--unit", choices=["kwh", "kw"], default="kwh")
-    a.add_argument("--closed", nargs="*", default=[]); a.add_argument("--staffed", nargs="*", default=[]); a.add_argument("--share", type=float, default=SHARE, help="part of each ceiling to plan on"); a.add_argument("--csv")
+    a.add_argument("--closed", nargs="*", default=[]); a.add_argument("--events", nargs="*", default=[]); a.add_argument("--staffed", nargs="*", default=[]); a.add_argument("--share", type=float, default=SHARE, help="part of each ceiling to plan on"); a.add_argument("--csv")
     o = a.parse_args(); s, h, _ = meter.read(o.file, o.meter, o.time, o.use, o.unit)
     if len(s) * h / 24 < 330: raise SystemExit("Needs about a year of data.")
     kv = meter.read(o.file, o.meter, channel="KVAR")[0].reindex(s.index).interpolate() if o.file.lower().endswith("x") else None
-    t, i = find(s, h, o.schedule, o.closed, o.staffed, kv, o.share); print(f"Bill today ${i['bill']:,.0f}, {i['kwh']:,.0f} kWh\n")
+    t, i = find(s, h, o.schedule, o.closed, o.staffed, kv, o.share, o.events); print(f"Bill today ${i['bill']:,.0f}, {i['kwh']:,.0f} kWh\n")
     t["pay_up_to"] = 5 * t.plan                             # most you could spend and still be paid back in 5 years
     print(t.assign(**{c: t[c].map("{:,.0f}".format) for c in ("ceiling", "plan", "kwh", "pay_up_to")}).to_string(index=False))
     print(f"\nPlanning total ${t.plan.sum():,.0f} a year ({t.plan.sum()/i['bill']:.1%} of the bill), {t.kwh.sum():,.0f} kWh. Verified so far: $0 until verify.py has measured a real test.")
     print("Each ceiling is measured after the rows above it have been applied at their planning value.")
+    if not o.events: print("No --events given, so every weekend and holiday was treated as empty. Get the building's event calendar before quoting this.")
     if o.csv: t.to_csv(o.csv, index=False)

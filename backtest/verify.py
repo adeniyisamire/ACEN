@@ -2,8 +2,8 @@
 
     python backtest/verify.py intervals.xlsx --meter P123 --test 2027-01-16:2027-01-17 --hours 5 19 --closed ...
 
-Compares each test day with the 8 nearest untouched days of the same kind (closed or
-school), adjusted for how much power the building used in the hours just before.
+Compares each test day with the 8 nearest untouched days of the same kind (closed,
+school, or closed with an event), adjusted for how much power the building used in the hours just before.
 The margin comes from predicting ordinary days the same way and seeing how wrong that is.
 A saving counts as VERIFIED only if it is larger than that 95% margin."""
 import argparse
@@ -28,9 +28,12 @@ def check(s, hours, test, window, shut, near=8):
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("file"); a.add_argument("--meter"); a.add_argument("--time"); a.add_argument("--use"); a.add_argument("--unit", choices=["kwh", "kw"], default="kwh")
-    a.add_argument("--test", required=True, help="DATE or FROM:TO"); a.add_argument("--hours", type=float, nargs=2, default=[5, 19]); a.add_argument("--closed", nargs="*", default=[]); a.add_argument("--rate", type=float, default=.121947)
+    a.add_argument("--test", required=True, help="DATE or FROM:TO"); a.add_argument("--hours", type=float, nargs=2, default=[5, 19]); a.add_argument("--closed", nargs="*", default=[]); a.add_argument("--events", nargs="*", default=[]); a.add_argument("--rate", type=float, default=.121947)
     o = a.parse_args(); s, h, _ = meter.read(o.file, o.meter, o.time, o.use, o.unit); f, _, t = o.test.partition(":"); days = pd.date_range(f, t or f)
     if not days.isin(s.index.normalize()).all(): raise SystemExit("The test days are not in this file.")
-    r = check(s, h, days, o.hours, meter.closed_days(s.index, o.closed))
+    kind = meter.day_kinds(s.index, o.closed, o.events)
+    if kind.reindex(days).nunique() > 1: raise SystemExit("Test days must all be the same kind: school, closed, or event.")
+    if (kind == kind[days[0]]).sum() - len(days) < 8: raise SystemExit("Fewer than 8 ordinary days of this kind to compare with.")
+    r = check(s, h, days, o.hours, kind)
     print(f"{r['days']} test day(s): {r['kwh']:,.0f} kWh saved, give or take {r['margin']:,.0f} (95%). Worth ${r['kwh']*o.rate:,.0f}.")
     print("VERIFIED: larger than ordinary day-to-day variation." if r["verified"] else "NOT VERIFIED: this could be ordinary variation. Test longer.")
